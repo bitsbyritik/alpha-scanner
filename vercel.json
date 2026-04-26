@@ -1,0 +1,22 @@
+{
+  "framework": "nextjs",
+  "buildCommand": "next build",
+  "devCommand": "next dev",
+  "installCommand": "npm install",
+  "env": {
+    "BIRDEYE_API_KEY": "@birdeye-api-key",
+    "ANTHROPIC_API_KEY": "@anthropic-api-key",
+    "TELEGRAM_BOT_TOKEN": "@telegram-bot-token"
+  },
+  "headers": [
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0"
+        }
+      ]
+    }
+  ]
+}
