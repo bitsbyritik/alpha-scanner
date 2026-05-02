@@ -33,7 +33,7 @@ export default function RootLayout({
       lang="en"
       className={`${spaceMono.variable} ${syne.variable} h-full`}
     >
-      <body className="min-h-full" style={{ backgroundColor: "#0a0c10", color: "#e2e8f0" }}>
+      <body className="min-h-full" style={{ backgroundColor: "#0a0c10", color: "#e2e8f0" }} suppressHydrationWarning>
         {children}
       </body>
     </html>

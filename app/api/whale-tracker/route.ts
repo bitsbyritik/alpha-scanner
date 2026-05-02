@@ -1,4 +1,5 @@
 import type { WhaleTransaction } from '@/app/lib/types';
+import { rGet, rSet } from '@/app/lib/redis';
 
 const BASE = 'https://public-api.birdeye.so';
 
@@ -34,7 +35,7 @@ function walletLabel(address: string): string {
 }
 
 let _cache: { payload: unknown; ts: number } | null = null;
-const CACHE_TTL = 30_000;
+const CACHE_TTL = 120_000;
 
 export async function GET() {
   const apiKey = process.env.BIRDEYE_API_KEY;
@@ -48,9 +49,11 @@ export async function GET() {
     return Response.json({ transactions: MOCK, isMock: true, source: 'mock' });
   }
 
-  if (_cache && Date.now() - _cache.ts < CACHE_TTL) {
-    return Response.json(_cache.payload);
-  }
+  // L1: in-memory
+  if (_cache && Date.now() - _cache.ts < CACHE_TTL) return Response.json(_cache.payload);
+  // L2: Redis
+  const l2 = await rGet('birdeye:whales');
+  if (l2) { _cache = { payload: l2, ts: Date.now() }; return Response.json(l2); }
 
   try {
     const allTxs: WhaleTransaction[] = [];
@@ -109,6 +112,7 @@ export async function GET() {
 
     const payload = { transactions, isMock: false, source: 'birdeye' };
     _cache = { payload, ts: Date.now() };
+    await rSet('birdeye:whales', payload, CACHE_TTL / 1000);
     return Response.json(payload);
   } catch (err) {
     console.error('[whale-tracker] API error, using mock:', err);

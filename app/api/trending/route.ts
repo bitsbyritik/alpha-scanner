@@ -1,4 +1,5 @@
 import type { TrendingToken } from '@/app/lib/types';
+import { rGet, rSet } from '@/app/lib/redis';
 
 const BASE = 'https://public-api.birdeye.so';
 
@@ -31,9 +32,9 @@ const MOCK: TrendingToken[] = [
   { rank: 20, address: 'GENEtH5amGSi8kHAtQoezp1XEXwZJ8vcuePYnXdKrMYz', symbol: 'GENE', name: 'GenopetsGENE',   price: 0.5123,      priceChange24h: 9.87,   volume24h: 3200000,    safetyScore: 76 },
 ];
 
-// 30-second in-memory cache so burst browser requests don't all hit Birdeye.
+// 2-minute in-memory cache — trending rank changes slowly; 30s was overkill.
 let _cache: { payload: unknown; ts: number } | null = null;
-const CACHE_TTL = 30_000;
+const CACHE_TTL = 120_000;
 
 export async function GET() {
   const apiKey = process.env.BIRDEYE_API_KEY;
@@ -47,9 +48,11 @@ export async function GET() {
     return Response.json({ tokens: MOCK, isMock: true, source: 'mock' });
   }
 
-  if (_cache && Date.now() - _cache.ts < CACHE_TTL) {
-    return Response.json(_cache.payload);
-  }
+  // L1: in-memory
+  if (_cache && Date.now() - _cache.ts < CACHE_TTL) return Response.json(_cache.payload);
+  // L2: Redis
+  const l2 = await rGet('birdeye:trending');
+  if (l2) { _cache = { payload: l2, ts: Date.now() }; return Response.json(l2); }
 
   const start = Date.now();
   try {
@@ -79,6 +82,7 @@ export async function GET() {
 
     const payload = { tokens, isMock: false, source: 'birdeye' };
     _cache = { payload, ts: Date.now() };
+    await rSet('birdeye:trending', payload, CACHE_TTL / 1000);
     return Response.json(payload);
   } catch (err) {
     console.error('[trending] API error, using mock:', err);

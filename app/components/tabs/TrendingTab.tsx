@@ -16,7 +16,7 @@ const RANK_STYLES: Record<number, { color: string; label: string }> = {
   3: { color: '#CD7F32', label: '🥉' },
 };
 
-function TrendingRow({ token }: { token: TrendingToken }) {
+function TrendingRow({ token, isMock }: { token: TrendingToken; isMock: boolean }) {
   const changeColor = token.priceChange24h >= 0 ? '#00ff88' : '#ff3b5c';
   const changeSign = token.priceChange24h >= 0 ? '▲' : '▼';
   const rankStyle = RANK_STYLES[token.rank];
@@ -64,9 +64,9 @@ function TrendingRow({ token }: { token: TrendingToken }) {
         </div>
       </div>
 
-      {/* Sparkline */}
+      {/* Sparkline — skip for mock data */}
       <div className="hidden lg:block shrink-0">
-        <Sparkline address={token.address} positive={token.priceChange24h >= 0} />
+        {!isMock && <Sparkline address={token.address} positive={token.priceChange24h >= 0} />}
       </div>
 
       {/* Price */}
@@ -193,7 +193,7 @@ export default function TrendingTab() {
             <span style={{ fontFamily: 'var(--font-space-mono), monospace' }}>{error}</span>
           </div>
         ) : (
-          tokens.map(token => <TrendingRow key={token.address} token={token} />)
+          tokens.map(token => <TrendingRow key={token.address} token={token} isMock={isMock} />)
         )}
       </div>
     </div>

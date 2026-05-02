@@ -10,9 +10,11 @@ const Sparkline = dynamic(() => import('./Sparkline'), { ssr: false, loading: ()
 interface TokenRowProps {
   token: NewToken;
   rank?: number;
+  index?: number;
+  isMock?: boolean;
 }
 
-export default function TokenRow({ token, rank }: TokenRowProps) {
+export default function TokenRow({ token, rank, index = 0, isMock = false }: TokenRowProps) {
   const changeColor = token.priceChange24h >= 0 ? '#00ff88' : '#ff3b5c';
   const changeSign = token.priceChange24h >= 0 ? '▲' : '▼';
 
@@ -76,9 +78,9 @@ export default function TokenRow({ token, rank }: TokenRowProps) {
         </span>
       </div>
 
-      {/* Sparkline */}
+      {/* Sparkline — skip for mock data (no real price history) and rows beyond 4 */}
       <div className="hidden lg:block shrink-0">
-        <Sparkline address={token.address} positive={token.priceChange24h >= 0} />
+        {!isMock && index < 4 && <Sparkline address={token.address} positive={token.priceChange24h >= 0} index={index} />}
       </div>
 
       {/* Security badges + holder count */}

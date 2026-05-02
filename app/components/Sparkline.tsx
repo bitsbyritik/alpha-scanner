@@ -11,14 +11,36 @@ interface SparkPoint {
 interface SparklineProps {
   address: string;
   positive?: boolean;
+  index?: number; // row position — used to stagger fetches so they don't all fire at once
 }
 
-export default function Sparkline({ address, positive }: SparklineProps) {
+export default function Sparkline({ address, positive, index = 0 }: SparklineProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<{ remove: () => void } | null>(null);
+  const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
+  // Fire only when in viewport AND after a per-row stagger delay (150ms × index).
+  // This prevents all 10 visible rows from hammering the API simultaneously.
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          observer.disconnect();
+          timer = setTimeout(() => setReady(true), index * 150);
+        }
+      },
+      { rootMargin: '100px' },
+    );
+    observer.observe(el);
+    return () => { observer.disconnect(); if (timer) clearTimeout(timer); };
+  }, [index]);
+
+  useEffect(() => {
+    if (!ready) return;
     let destroyed = false;
 
     async function init() {
@@ -78,7 +100,7 @@ export default function Sparkline({ address, positive }: SparklineProps) {
         chartRef.current = null;
       }
     };
-  }, [address, positive]);
+  }, [address, positive, ready]);
 
   return (
     <div className="relative" style={{ width: 120, height: 40 }}>

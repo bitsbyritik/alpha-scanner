@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { rGet, rSet } from '@/app/lib/redis';
 
 const BIRDEYE_BASE = 'https://public-api.birdeye.so';
 
@@ -8,9 +9,14 @@ const CACHE_TTL = 300_000; // 5 min — price history doesn't need to be fresh
 
 // Serialize Birdeye calls so concurrent requests for different addresses
 // don't all fire at once and trigger 429s on the free tier.
+// 350ms gap keeps burst rate under ~3 req/s, well within the free-tier limit.
+const QUEUE_DELAY = 350;
 let _globalQueue: Promise<unknown> = Promise.resolve();
 function enqueue<T>(fn: () => Promise<T>): Promise<T> {
-  const p = _globalQueue.then(fn, fn) as Promise<T>;
+  const p = _globalQueue.then(
+    () => new Promise<T>((res, rej) => setTimeout(() => fn().then(res, rej), QUEUE_DELAY)),
+    () => new Promise<T>((res, rej) => setTimeout(() => fn().then(res, rej), QUEUE_DELAY)),
+  );
   _globalQueue = p.then(() => {}, () => {});
   return p;
 }
@@ -40,17 +46,19 @@ export async function GET(
     return Response.json({ data: generateMockHistory(address), isMock: true });
   }
 
-  const cached = _cache.get(address);
-  if (cached && Date.now() - cached.ts < CACHE_TTL) {
-    return Response.json(cached.payload);
-  }
+  // L1: in-memory
+  const l1 = _cache.get(address);
+  if (l1 && Date.now() - l1.ts < CACHE_TTL) return Response.json(l1.payload);
+  // L2: Redis
+  const l2 = await rGet(`birdeye:price:${address}`);
+  if (l2) { _cache.set(address, { payload: l2, ts: Date.now() }); return Response.json(l2); }
 
   // Deduplicate concurrent requests for the same address, then serialize
   // across all addresses to avoid concurrent Birdeye calls on free tier.
   let fetch$ = _inflight.get(address);
   if (!fetch$) {
     fetch$ = enqueue(async () => {
-      // Re-check cache in case a prior queued request already populated it.
+      // Re-check L1 in case a prior queued request already populated it.
       const hit = _cache.get(address);
       if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.payload;
 
@@ -81,6 +89,7 @@ export async function GET(
 
       const payload = { data: data.length ? data : generateMockHistory(address), isMock: false };
       _cache.set(address, { payload, ts: Date.now() });
+      await rSet(`birdeye:price:${address}`, payload, CACHE_TTL / 1000);
       return payload;
     }).finally(() => _inflight.delete(address));
 
